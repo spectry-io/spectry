@@ -205,6 +205,56 @@ app.use(spectryMiddleware(client, {
 }));
 ```
 
+## Revenue: `trackPurchase` / `trackRefund`
+
+Record orders from your backend — typically a payment webhook — so revenue shows up in Spectry's revenue widgets and A/B results. Orders are deduplicated by `orderId` (a retried webhook is counted once) and converted into the site's reporting currency.
+
+To attribute the order to the visit that produced it, pass the browser's visitor id (`Spectry.getVisitorId()`, e.g. stored in Stripe metadata at checkout) and/or the `userId` you pass to `Spectry.identify()`. Spectry links the order to that buyer's latest browser session from the last 30 days.
+
+```js
+// Checkout: remember who is paying
+const session = await stripe.checkout.sessions.create({
+  // ...
+  metadata: { spectry_visitor_id: req.body.spectryVisitorId, user_id: req.user.id },
+});
+
+// Webhook
+app.post("/stripe/webhook", express.raw({ type: "application/json" }), async (req, res) => {
+  const event = stripe.webhooks.constructEvent(req.body, req.headers["stripe-signature"], secret);
+
+  if (event.type === "checkout.session.completed") {
+    const s = event.data.object;
+    client.trackPurchase({
+      orderId: s.id,
+      value: s.amount_total / 100,
+      currency: s.currency,              // "usd" is fine — upper-cased for you
+      visitorId: s.metadata.spectry_visitor_id,
+      userId: s.metadata.user_id,
+      items: [{ id: "pro-monthly", name: "Pro plan", price: s.amount_total / 100 }],
+    });
+  }
+
+  if (event.type === "charge.refunded") {
+    const c = event.data.object;
+    client.trackRefund({ orderId: c.metadata.checkout_session_id, value: c.amount_refunded / 100, currency: c.currency });
+  }
+
+  await client.flush(); // serverless: send before the function freezes
+  res.sendStatus(200);
+});
+```
+
+| Field | |
+|---|---|
+| `orderId` | Required. Your order / invoice id — the dedupe key. |
+| `value` | Required for purchases, `> 0`. Optional for refunds. |
+| `currency` | ISO 4217. Omitted → the site's reporting currency. |
+| `items` | `[{ id, sku?, name?, category?, price?, quantity? }]` |
+| `tax`, `shipping`, `coupon` | Optional. |
+| `visitorId`, `userId`, `sessionId` | Attribution. `sessionId` skips the lookup. |
+
+Both are on the client (for webhooks, where there is no request user) and on a scoped instance (which fills in its own `visitorId` / `sessionId`). Like `logEvent()` they queue, return immediately and never throw; an invalid order is dropped with a warning. Requires a secret key with the `events:write` scope.
+
 ## Caching and refresh
 
 | | |
@@ -256,6 +306,7 @@ The event queue is bounded on purpose: an unbounded one turns an API outage into
 | `init(options?)` | Loads the config and starts refreshing. Resolves `true`/`false`. |
 | `createScopedInstance(context?)` | A `ScopedSpectry` for one user. Cheap and synchronous. |
 | `refresh()` | Refreshes now, out of band. Resolves `true`/`false`. |
+| `trackPurchase(order)` / `trackRefund(refund)` | Queue an order. Never throws. |
 | `flush()` | Sends queued events now. |
 | `close()` | Stops polling and flushes. Safe to call twice. |
 | `ready` | Whether a config has loaded. |
@@ -273,6 +324,7 @@ The event queue is bounded on purpose: an unbounded one turns an API outage into
 | `getVariation(id)` | Assignment, or `null` if not in the experiment. |
 | `getExperiments()` | Every experiment this user is in. |
 | `logEvent(name, properties?)` | Queue an event. Never throws. |
+| `trackPurchase(order)` / `trackRefund(refund)` | Queue an order for this user. Never throws. |
 | `flush()` | Send queued events now. |
 | `ready` | Whether the config has loaded. |
 

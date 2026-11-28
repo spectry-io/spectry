@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 — unreleased
+
+- **`trackPurchase()` / `trackRefund()`** on the client and on scoped
+  instances. Orders go through the events endpoint as structured `purchase` /
+  `refund` events; Spectry deduplicates them by `orderId`, converts them to the
+  site's reporting currency and attributes them to the buyer's latest browser
+  session via `visitorId` (`Spectry.getVisitorId()`) or `userId`
+  (`Spectry.identify()`). Built for payment webhooks — see the README's Stripe
+  example. Needs the matching Spectry API release.
+- Events gain optional `userId` and `ecommerce` fields.
+
 ## 0.1.1 — unreleased
 
 - **Browser/server A/B consistency is now tested, and the docs say what it

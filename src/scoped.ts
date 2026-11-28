@@ -1,5 +1,7 @@
 import { assignExperiment, evaluateAllFlags, evaluateFlag } from "./evaluate.js";
 import type { EventQueue } from "./events.js";
+import { buildPurchaseEvent, buildRefundEvent } from "./ecommerce.js";
+import type { PurchaseInput, RefundInput } from "./ecommerce.js";
 import type {
   Assignment,
   Attributes,
@@ -136,6 +138,41 @@ export class ScopedSpectry {
         ...(this.attributes.deviceType ? { deviceType: this.attributes.deviceType } : {}),
       },
     });
+  }
+
+  /**
+   * Record an order for this user — revenue, deduplicated by `orderId`.
+   *
+   * Defaults `visitorId` / `sessionId` to this scope's. Queued like
+   * `logEvent()`: returns immediately, never throws; an invalid order is
+   * dropped with a warning.
+   */
+  trackPurchase(input: PurchaseInput): void {
+    this.enqueueOrder(buildPurchaseEvent(input, this.orderDefaults()));
+  }
+
+  /** Record a refund against an order tracked with `trackPurchase`. */
+  trackRefund(input: RefundInput): void {
+    this.enqueueOrder(buildRefundEvent(input, this.orderDefaults()));
+  }
+
+  private orderDefaults() {
+    return {
+      ...(this.visitorId ? { visitorId: this.visitorId } : {}),
+      ...(this.sessionId ? { sessionId: this.sessionId } : {}),
+    };
+  }
+
+  private enqueueOrder(result: ReturnType<typeof buildPurchaseEvent>): void {
+    try {
+      if ("error" in result) {
+        this.logger.warn(`${result.error}; ignored`);
+        return;
+      }
+      this.queue.enqueue(result.event);
+    } catch {
+      // Never throw into a request handler.
+    }
   }
 
   /** Send this user's queued events now. Shares the client-wide queue. */

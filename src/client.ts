@@ -1,5 +1,7 @@
 import { ConfigStore } from "./config-store.js";
 import { EventQueue } from "./events.js";
+import { buildPurchaseEvent, buildRefundEvent } from "./ecommerce.js";
+import type { OrderBuildResult, PurchaseInput, RefundInput } from "./ecommerce.js";
 import { resolveLogger } from "./logger.js";
 import { ScopedSpectry } from "./scoped.js";
 import { Transport } from "./transport.js";
@@ -11,7 +13,7 @@ import type {
   UserContext,
 } from "./types.js";
 
-export const SDK_VERSION = "0.1.1";
+export const SDK_VERSION = "0.2.0";
 
 const DEFAULTS = {
   apiHost: "https://api.spectry.io",
@@ -170,6 +172,40 @@ export class SpectryClient {
       const err = error instanceof Error ? error : new Error(String(error));
       this.logger.warn(`manual refresh failed: ${err.message}`);
       return false;
+    }
+  }
+
+  /**
+   * Record an order from anywhere — a Stripe webhook has no request user.
+   *
+   * Pass the browser's `Spectry.getVisitorId()` (e.g. stored in Stripe
+   * metadata at checkout) and/or the `userId` you `identify()` with, and the
+   * revenue is attributed to that buyer's latest browser session. Queued,
+   * never throws; an invalid order is dropped with a warning.
+   *
+   * ```ts
+   * client.trackPurchase({ orderId: invoice.id, value: invoice.amount_paid / 100,
+   *   currency: invoice.currency, visitorId: invoice.metadata.spectry_visitor_id });
+   * ```
+   */
+  trackPurchase(input: PurchaseInput): void {
+    this.enqueueOrder(buildPurchaseEvent(input));
+  }
+
+  /** Record a refund against an order tracked with `trackPurchase`. */
+  trackRefund(input: RefundInput): void {
+    this.enqueueOrder(buildRefundEvent(input));
+  }
+
+  private enqueueOrder(result: OrderBuildResult): void {
+    try {
+      if ("error" in result) {
+        this.logger.warn(`${result.error}; ignored`);
+        return;
+      }
+      this.queue.enqueue(result.event);
+    } catch {
+      // Never throw into a webhook handler.
     }
   }
 

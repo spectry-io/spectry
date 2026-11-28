@@ -40,6 +40,13 @@ export {
   BUCKET_COUNT,
 } from "./hashing.js";
 export { defaultLogger, silentLogger } from "./logger.js";
+export { buildPurchaseEvent, buildRefundEvent } from "./ecommerce.js";
+export type {
+  OrderItemInput,
+  OrderIdentity,
+  PurchaseInput,
+  RefundInput,
+} from "./ecommerce.js";
 
 export type {
   Assignment,

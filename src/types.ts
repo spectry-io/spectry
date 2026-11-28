@@ -144,8 +144,12 @@ export interface SpectryEvent {
   name: string;
   properties?: Record<string, unknown>;
   visitorId?: string;
+  /** Your user id; on an order it is matched to the buyer's browser session. */
+  userId?: string;
   sessionId?: string;
   url?: string;
+  /** Marks a structured order (`trackPurchase` / `trackRefund`). */
+  ecommerce?: true;
   /** Persistent visitor context, stored alongside the event. */
   context?: Record<string, unknown>;
   attributes?: {
